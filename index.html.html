@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Forex Trade Setups V1 — Chart Capture</title>
+<style>
+body{font:15px Arial,sans-serif;background:#f2f5fa;color:#18263b;margin:0;padding:24px}main{max-width:950px;margin:auto;background:white;padding:24px;border:1px solid #dce4ef;border-radius:14px}h1{font-size:23px}.muted{color:#65748a}.bar{display:flex;gap:9px;flex-wrap:wrap;margin:18px 0}button{padding:11px 15px;border:0;border-radius:7px;background:#174ea6;color:white;font-weight:bold;cursor:pointer}button.alt{background:#e6edf7;color:#183153}button:disabled{opacity:.45}.status,.meta{padding:12px;background:#eef4fb;border-radius:8px;margin:12px 0}.stage{position:relative;background:#101827;border-radius:9px;min-height:180px;overflow:hidden}video{display:block;width:100%;max-height:560px;object-fit:contain}canvas#overlay{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}.preview{margin-top:18px}.preview img{max-width:100%}.small{font-size:12px;line-height:1.5;color:#68778b}
+</style></head><body><main>
+<h1>Forex Trade Setups V1 — Chart Capture</h1><p class="muted">Standalone screen recording and chart cropping</p>
+<div class="meta" id="meta"></div>
+<div class="bar"><button id="start">Start Screen Capture</button><button class="alt" id="finish" disabled>Finish Capture</button><button class="alt" id="crop" disabled>Select Crop</button><button class="alt" id="retake" disabled>Retake</button><button id="send" disabled>Return Crop to Forex Trade Setups</button></div>
+<div class="status" id="status">Choose Start Screen Capture and select the screen or window containing your chart.</div>
+<div class="stage"><video id="video" controls playsinline></video><canvas id="overlay" hidden></canvas></div>
+<div class="preview"><strong>Selected chart crop</strong><div id="preview" class="small">No crop selected yet.</div></div>
+<p class="small">Screen capture requires your browser's permission. This page does not upload screenshots. The main application must validate the returned image before saving it.</p>
+</main><script>
+(()=>{
+const q=new URLSearchParams(location.search),setupId=q.get('setupId')||'',category=q.get('category')||'';
+const valid=/^[A-Za-z0-9][A-Za-z0-9_-]{2,79}$/.test(setupId)&&['HIGHER_TIMEFRAME','PULLBACK_TIMEFRAME','PRECISION_TIMEFRAME'].includes(category);
+const $=id=>document.getElementById(id),video=$('video'),overlay=$('overlay');
+$('meta').textContent='Setup: '+(setupId||'Not supplied')+' | Category: '+(category||'Not supplied');
+let stream=null,recorder=null,chunks=[],url=null,selection=null,anchor=null,dragging=false,cropCanvas=null;
+const say=s=>$('status').textContent=s;
+if(!valid){say('Invalid or missing setup/category context. Open this page from a Trade Setup.');$('start').disabled=true}
+function stop(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null}
+function clear(){overlay.getContext('2d').clearRect(0,0,overlay.width,overlay.height)}
+function draw(){clear();if(!selection)return;let c=overlay.getContext('2d');c.fillStyle='rgba(0,0,0,.42)';c.fillRect(0,0,overlay.width,overlay.height);c.clearRect(selection.x,selection.y,selection.w,selection.h);c.strokeStyle='#42a5ff';c.lineWidth=2;c.strokeRect(selection.x,selection.y,selection.w,selection.h)}
+$('start').onclick=async()=>{
+ try{
+ stream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:{ideal:15,max:30}},audio:false});
+ chunks=[];recorder=new MediaRecorder(stream);
+ recorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+ recorder.onstop=()=>{let blob=new Blob(chunks,{type:recorder.mimeType||'video/webm'});if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(blob);video.srcObject=null;video.src=url;video.controls=true;video.load();$('crop').disabled=false;$('retake').disabled=false;say('Recording finished. Play the recording, pause on the desired chart frame, then select a crop.');stop()};
+ stream.getVideoTracks()[0].addEventListener('ended',()=>{if(recorder&&recorder.state==='recording')recorder.stop()},{once:true});
+ video.srcObject=stream;video.controls=false;await video.play();recorder.start(500);
+ $('start').disabled=true;$('finish').disabled=false;say('Recording. Switch to your chart window, then return here and click Finish Capture.');
+ }catch(e){stop();say('Screen capture could not start: '+(e.message||String(e)));$('start').disabled=false}
+};
+$('finish').onclick=()=>{if(recorder&&recorder.state==='recording')recorder.stop();$('finish').disabled=true};
+$('crop').onclick=()=>{
+ if(!video.videoWidth){say('Play the recording and pause on the desired frame first.');return}
+ overlay.width=video.clientWidth;overlay.height=video.clientHeight;overlay.hidden=false;selection=null;cropCanvas=null;$('send').disabled=true;$('preview').textContent='Drag a rectangle around the chart area.';
+ say('Drag a rectangle over the paused chart frame.');
+};
+function point(e){let r=overlay.getBoundingClientRect();return{x:Math.max(0,Math.min(overlay.width,e.clientX-r.left)),y:Math.max(0,Math.min(overlay.height,e.clientY-r.top))}}
+overlay.onpointerdown=e=>{if(overlay.hidden)return;dragging=true;anchor=point(e);selection={x:anchor.x,y:anchor.y,w:0,h:0};overlay.setPointerCapture(e.pointerId);draw()};
+overlay.onpointermove=e=>{if(!dragging)return;let p=point(e);selection={x:Math.min(anchor.x,p.x),y:Math.min(anchor.y,p.y),w:Math.abs(p.x-anchor.x),h:Math.abs(p.y-anchor.y)};draw()};
+overlay.onpointerup=()=>{
+ if(!dragging)return;dragging=false;if(!selection||selection.w<8||selection.h<8){selection=null;clear();say('Crop too small. Select a larger area.');return}
+ let sx=video.videoWidth/video.clientWidth,sy=video.videoHeight/video.clientHeight;
+ cropCanvas=document.createElement('canvas');cropCanvas.width=Math.round(selection.w*sx);cropCanvas.height=Math.round(selection.h*sy);
+ cropCanvas.getContext('2d').drawImage(video,Math.round(selection.x*sx),Math.round(selection.y*sy),cropCanvas.width,cropCanvas.height,0,0,cropCanvas.width,cropCanvas.height);
+ let img=new Image();img.src=cropCanvas.toDataURL('image/png');$('preview').replaceChildren(img);overlay.hidden=true;$('send').disabled=false;say('Crop preview ready.');
+};
+$('retake').onclick=()=>{selection=null;cropCanvas=null;$('send').disabled=true;$('preview').textContent='No crop selected yet.';overlay.hidden=true;video.pause();$('start').disabled=false;$('retake').disabled=true;$('crop').disabled=true;if(url)URL.revokeObjectURL(url);url=null;video.removeAttribute('src');video.load();say('Ready for another screen capture.')};
+$('send').onclick=()=>{
+ if(!cropCanvas)return;let payload={type:'FOREX_TRADE_SETUP_SCREENSHOT_CROP_V1',setupId,screenshotType:category,mimeType:'image/png',dataUrl:cropCanvas.toDataURL('image/png')};
+ if(window.opener&&!window.opener.closed){window.opener.postMessage(payload,'*');say('Crop message sent. The main application must validate it before saving.')}
+ else{let a=document.createElement('a');a.href=payload.dataUrl;a.download=setupId+'_'+category+'_chart.png';a.click();say('No opener found; crop downloaded instead.')}
+};
+window.addEventListener('beforeunload',stop);
+})();
+</script></body></html>
